@@ -1,0 +1,143 @@
+// -------------------------------
+// Daily Task Streak Tracker (Two-Mode)
+// -------------------------------
+
+// -------------------------------
+// Configuration
+// -------------------------------
+const TASKS = [
+  { label: 'Brush Teeth 1', category: '#5BD2F0' },
+  { label: 'Brush Teeth 2', category: '#5BD2F0' },
+  { label: 'Floss', category: '#5BD2F0' },
+  { label: 'Exercise (10 min)', category: '#5BD2F0' },
+  { label: 'to-do', category: '#f06a5b' },
+  { label: 'Read (10 min)', category: '#f06a5b' },
+  { label: 'Math/Programming', category: '#f06a5b' },
+];
+
+// Define streak colors based on thresholds
+const STREAK_COLORS = [
+  { max: 5, color: new Color('#e60e15') },
+  { max: 12, color: new Color('#fff105') },
+  { max: Infinity, color: new Color('#05ff3f') },
+];
+// -------------------------------
+// Storage: iCloud JSON
+// -------------------------------
+const fm = FileManager.iCloud();
+const path = fm.joinPath(fm.documentsDirectory(), 'streaks.json');
+
+// -------------------------------
+// Load or initialize streaks
+// -------------------------------
+let streakData = [];
+if (fm.fileExists(path)) {
+  await fm.downloadFileFromiCloud(path);
+  streakData = JSON.parse(fm.readString(path));
+} else {
+  streakData = TASKS.map(task => ({
+	label: task.label,
+	streak: 0,
+	lastCompleted: null, // YYYY_MM_DD
+  }));
+  saveStreaks(streakData);
+}
+
+// -------------------------------
+// Check mode: widget or app
+// -------------------------------
+if (config.runsInWidget) {
+  // Widget mode: display streaks
+  const widget = new ListWidget();
+  widget.backgroundColor = new Color('#1c1c1c');
+  widget.setPadding(10, 10, 10, 10);
+
+  streakData.forEach((task, i) => {
+	const line = widget.addStack();
+	line.layoutHorizontally();
+
+	const labelText = line.addText(`${task.label}: `);
+	labelText.textColor = new Color(TASKS[i].category);
+	labelText.font = new Font('Menlo', 14);
+
+	const streakText = line.addText(`${task.streak}`);
+	streakText.textColor = getStreakColor(task.streak);
+	streakText.font = new Font('Menlo', 14);
+  });
+
+  Script.setWidget(widget);
+  Script.complete();
+
+} else {
+  // App mode: allow input via alert
+  const alert = new Alert();
+  alert.title = 'Update Your Streaks';
+
+  streakData.forEach(task => {
+	alert.addTextField(task.label, '');
+  });
+
+  alert.addAction('Cancel');
+  alert.addAction('Submit');
+
+  const response = await alert.present();
+
+  if (response === 1) {
+	const todayKey = getDateKey(new Date());
+	const yesterday = new Date();
+	yesterday.setDate(yesterday.getDate() - 1);
+	const yesterdayKey = getDateKey(yesterday);
+
+	streakData.forEach((task, i) => {
+  	const input = alert.textFieldValue(i).trim().toLowerCase();
+  	const completed = input === 'y' || input === 'yes' || input === '1';
+
+  	if (completed) {
+    	// Only increment if not already completed today
+    	if (task.lastCompleted !== todayKey) {
+      	if (!task.lastCompleted) {
+        	task.streak = 1;
+      	} else if (task.lastCompleted === yesterdayKey) {
+        	task.streak += 1;
+      	} else {
+        	task.streak = 1;
+      	}
+      	task.lastCompleted = todayKey;
+    	}
+  	} else {
+    	// Reset streak if missed day(s)
+    	if (task.lastCompleted !== yesterdayKey && task.lastCompleted !== todayKey) {
+      	task.streak = 0;
+    	}
+  	}
+	});
+
+	saveStreaks(streakData);
+  }
+}
+
+// -------------------------------
+// Helper Functions
+// -------------------------------
+function getDateKey(date) {
+  return `${date.getFullYear()}_${pad(date.getMonth() + 1)}_${pad(date.getDate())}`;
+}
+
+function pad(num) {
+  return num < 10 ? `0${num}` : num;
+}
+
+function saveStreaks(data) {
+  const json = JSON.stringify(data);
+  fm.writeString(path, json);
+}
+
+function getStreakColor(streak) {
+  for (const tier of STREAK_COLORS) {
+	if (streak <= tier.max) return tier.color;
+  }
+  return Color.white();
+}
+
+
+
